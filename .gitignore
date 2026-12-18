@@ -1,0 +1,18 @@
+# Virtual environment
+.venv/
+
+# Secret credentials
+.env
+
+# Python cache
+__pycache__/
+*.pyc
+
+# Frontend dependencies
+node_modules/
+
+# Private datasets
+data/
+
+# VS Code settings
+.vscode/
