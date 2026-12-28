@@ -1,0 +1,35 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>StudentTwin360</title>
+<style>
+*{box-sizing:border-box}body{background:#f2f5fa;color:#152947;font:16px/1.55 system-ui;margin:0}header{background:#102848;color:white;padding:18px 6%;display:flex;align-items:center;justify-content:space-between}main{max-width:1080px;margin:5vh auto;padding:0 20px}section,article{background:white;padding:22px;border:1px solid #dde5ef;border-radius:17px;margin:14px 0;overflow-wrap:anywhere}article{margin:0}h1,h2,p{margin:0 0 12px}h2{font-size:19px}small{color:#526584}b{color:#00766b}button,input,select,textarea{padding:11px 15px;border-radius:9px;border:1px solid #cad5e2;font:inherit;margin:5px 0;max-width:100%}textarea{width:100%}button{background:#006d67;color:white;cursor:pointer;border:none}button:hover{background:#10467b}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(215px,1fr));gap:14px}progress{accent-color:#008a81;width:100%}strong{font-size:30px;display:block}aside{background:#fff1d5;padding:10px;border-radius:9px}pre{white-space:pre-wrap;font:inherit}#error{color:#993018}
+</style>
+<header>◈ &nbsp; StudentTwin360 <span id="identity">Local demo</span></header><main><div id="error"></div><div id="screen"></div></main>
+<script>
+const el=id=>document.getElementById(id),val=id=>el(id).value,esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
+let token=''
+async function send(a,x={}){
+el('error').textContent=''
+let r=await fetch(a=='login'?'/login':'/api/'+a,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify(x)}),d=await r.json()
+if(!r.ok)throw Error(typeof d.detail=='string'?d.detail:'Check your input')
+return d}
+window.onunhandledrejection=e=>{el('error').textContent=e.reason.message;scrollTo(0,0)}
+el('screen').innerHTML='<section style="max-width:450px;margin:12vh auto"><small>ACADEMIC PORTAL / DEMO</small><h1>Welcome back</h1><p>Use a login printed in your terminal.</p><input id="user" placeholder="User ID"><br><input id="pw" type="password" placeholder="Temporary password"><br><button onclick="login()">Sign in →</button></section>'
+async function login(){token=(await send('login',{user:val('user'),password:val('pw')})).token;view()}
+async function act(a,x){await send(a,x);await view()}
+async function loadText(f,id){if(f.files[0])el(id).value=await f.files[0].text()}
+async function ask(){el('reply').textContent=(await send('ask',{body:val('question'),course:val('course')})).reply}
+async function view(){
+let {user:u,roster:r,tasks:t,answers:s,notes:n,metrics:m}=await send('view'),faculty=u=='faculty',admin=u=='admin',student=!faculty&&!admin
+el('identity').innerHTML=esc(u)+' &nbsp; <button onclick="location.reload()">Sign out</button>'
+el('screen').innerHTML=`<small>FICTIONAL COLLEGE RECORDS · DEMO</small><h1>${student?'My subjects':admin?'Administration':'Faculty overview'}</h1>
+<p>${new Set(r.map(x=>x.student_id)).size} students · ${r.length} enrolments · ${r.filter(x=>x.kt).length} active KTs</p>
+<div class=grid>${r.map(x=>`<article><b>${x.course} / ${x.student_id}</b><strong>${x.attendance}%</strong>Attendance<progress max=100 value=${x.attendance}></progress><p>Sample submissions · ${x.total?x.submitted+'/'+x.total:'Unknown'}</p>${x.kt?'<aside>Active KT · Check notices</aside>':''}${x.attendance<75?'<p>Below demo target of 75%. Contact faculty.</p>':''}</article>`).join('')}</div>
+${m?`<section><h2>Historical data · Day 28</h2>${m.rows} eligible enrolments · ${m.test_rows} test rows · Balanced accuracy ${(100*m.balanced_accuracy).toFixed(1)}%<p>Separate from demo students</p></section>`:''}
+<section><h2>${admin?'Publish circular or exam schedule':faculty?'Create assignment':'Course notices'}</h2>
+<select id=course>${[...new Set(r.map(x=>x.course))].map(c=>'<option>'+c+'</option>').join('')}</select> <small>Posting course</small>
+${student?'':`<textarea id=body placeholder="Enter instructions or schedule"></textarea><input type=file accept=".txt" onchange="loadText(this,'body')"><br>${admin?'<label><input type=checkbox id=kt> Active KT only</label>':'<input id=rubric placeholder="Keywords, comma separated">'} <button onclick="act('${admin?'notice':'task'}',{course:val('course'),body:val('body'),${admin?'kt:document.getElementById(&quot;kt&quot;).checked':"rubric:val('rubric')"}})">Publish</button>`}
+${n.map(x=>'<pre>'+x.course+(x.kt?' · KT':'')+' — '+esc(x.body)+'</pre>').join('')}</section>
+<section><h2>Assignments</h2>${t.map(x=>{let a=s.find(y=>y.task==x.id);return `<article><b>${x.course} · #${x.id}</b><pre>${esc(x.title)}</pre>${student?a?(a.grade==null?'Awaiting review':'Approved mark · '+a.grade+'/10'):`<textarea id=b${x.id} placeholder="Your answer"></textarea><input type=file accept=".txt" onchange="loadText(this,'b${x.id}')"><button onclick="act('submit',{item:${x.id},body:val('b${x.id}'),course:'${x.course}'})">Submit once</button>`:''}</article>`}).join('')||'No tasks yet.'}</section>
+${faculty?'<section><h2>Review submissions</h2>'+s.map(y=>`<article>Student ${y.student} · Task #${y.task}<pre>${esc(y.body)}</pre>${y.grade==null?`Keyword estimate · Check accuracy manually<br><input type=number min=0 max=10 id=g${y.id} value=${y.suggestion}> /10 <button onclick="act('approve',{item:${y.id},grade:Number(val('g${y.id}'))})">Approve final mark</button>`:'Approved '+y.grade+'/10'}</article>`).join('')+'</section>':''}
+<section><h2>Search visible notices and assignments</h2><input id=question placeholder="e.g. KT exam"> <button onclick="ask()">Search</button><p id=reply></p></section>`
+}
+</script>

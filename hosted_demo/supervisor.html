@@ -1,0 +1,50 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>StudentTwin360 | Supervisor</title>
+<style>
+body{font:16px/1.55 system-ui;background:#f4f6fd;color:#162748;max-width:1120px;margin:auto;padding:4vw}header,nav{display:flex;align-items:center;gap:12px;flex-wrap:wrap}header{justify-content:space-between}b,small{color:#2455ca}article,form{background:white;border:1px solid #dde4ee;border-radius:18px;padding:22px;margin:14px 0}button,input,select,textarea{font:inherit;padding:10px;border:1px solid #ced7ea;border-radius:9px;background:white;color:inherit}button{cursor:pointer;color:#214fc6}button:hover,.blue{background:#244ecc;color:white}textarea{width:95%;display:block;margin:12px 0}pre{white-space:pre-wrap;font:inherit;background:#edf3ff;padding:12px}pre:empty{display:none}summary{cursor:pointer}#msg{color:#963615}h2{font-size:19px}small{font-weight:700}
+</style>
+<header><b>StudentTwin360 &nbsp; / &nbsp; Supervisor</b><button hidden id=out>Sign out</button></header>
+<h1>Academic supervision</h1><div id=msg role=status></div>
+<form id=login><h2>Supervisor sign in</h2><input id=pw type=password placeholder="Supervisor password" required autocomplete=current-password> <button class=blue>Sign in</button></form>
+<main hidden id=main><nav><input id=q placeholder="Student, ID or course"><select id=filter><option value="">All priorities</option><option>High</option><option>Medium</option><option>Low</option></select><button id=refresh>Refresh</button><button id=csv>Download CSV</button></nav>
+<p id=count></p><details><summary>How priorities and AI reviews work</summary>Each active KT, attendance below 75% and approved average below 40% adds a flag. Two or more means High. Missing grades are excluded. Local reviews also check practice and open study tasks. Gemini receives predefined guidance phrases only when requested. Review all suggestions before saving.</details><div id=list></div></main>
+<script>
+const $=id=>document.getElementById(id)
+let token='',data=[],shown=[]
+async function api(url,body){
+ $('msg').textContent=''
+ const r=await fetch(url,{method:body?'POST':'GET',headers:{Authorization:token,'Content-Type':'application/json'},body:JSON.stringify(body)})
+ const a=await r.json()
+ if(!r.ok){if(r.status===401)reset();throw Error(typeof a.detail==='string'?a.detail:'Check your input')}
+ return a
+}
+function reset(){token='';data=[];shown=[];$('list').replaceChildren();$('login').hidden=false;$('main').hidden=$('out').hidden=true}
+window.onunhandledrejection=e=>{ $('msg').textContent=e.reason.message;window.scrollTo(0,0)}
+$('login').onsubmit=async e=>{e.preventDefault();let password=$('pw').value;$('pw').value='';token=await api('/login',{password});$('login').hidden=true;$('main').hidden=$('out').hidden=false;await load()}
+$('out').onclick=async()=>{try{await api('/logout',{})}finally{reset()}}
+async function load(){data=await api('/rows');render()}
+$('refresh').onclick=load
+$('filter').onchange=$('q').oninput=render
+const percent=n=>n==null?'No data':n+'%'
+function render(){
+ shown=data.filter(r=>(!$('filter').value||r.priority===$('filter').value)&&[r.name,r.student,r.course].join(' ').toLowerCase().includes($('q').value.toLowerCase()))
+ $('count').textContent=shown.length+' enrolments · '+shown.filter(r=>r.priority==='High').length+' high priority'
+ $('list').replaceChildren()
+ for(const r of shown){
+ const a=document.createElement('article'),f=s=>a.querySelector(s)
+ a.innerHTML='<small></small><h2></h2><p></p><div></div><details><summary>Progress and follow-up history</summary><section></section></details><hr><nav><button class=local>Run local review</button><button class=ai>AI Supervisor · Draft with Gemini</button></nav><pre></pre><textarea maxlength=800 placeholder="Your intervention note"></textarea><nav><select><option>Open</option><option>Contacted</option><option>Follow-up booked</option><option>Closed</option></select>Follow-up date <input type=date><button class="blue save">Save review</button></nav>'
+ f('small').textContent=r.priority+' priority · '+(r.status||'Unreviewed')+(r.history[0]?.due?' · Due '+r.history[0].due:'')
+ f('h2').textContent=[r.student,r.name===r.student?'':r.name,r.course].filter(Boolean).join(' · ')
+ f('p').textContent='Attendance '+percent(r.attendance)+' | KT '+(r.kt?'Active':'None')+' | Approved average '+percent(r.average)+' | Graded '+r.graded+' | Pending '+r.pending+' | Unsubmitted '+r.missing
+ f('div').textContent=r.reasons
+ f('section').textContent='Practice, latest first · '+(r.practice.map(v=>v.score+'/'+v.total).join(', ')||'No attempts')
+ for(const h of r.history){const p=document.createElement('p');p.textContent=[h.updated+' UTC',h.staff,h.status,h.due,h.note,h.missing==null?'':'Attendance '+percent(h.attendance)+' / Marks '+percent(h.average)+' / Missing '+h.missing].filter(Boolean).join(' · ');f('section').append(p)}
+ const run=extra=>api('/review',{student:r.student,course:r.course,...extra})
+ for(const s of ['.local','.ai'])f(s).onclick=async()=>{f('pre').textContent='Reviewing…';f('pre').textContent=await run({ai:s==='.ai'})}
+ f('.save').onclick=async()=>{await run({status:f('select').value,due:f('input').value||null,note:f('textarea').value});await load();$('msg').textContent='Saved review for '+r.student}
+ $('list').append(a)
+ }}
+$('csv').onclick=()=>{
+ const keys=['student','name','course','attendance','kt','average','graded','pending','missing','priority','status','updated']
+ const quote=x=>'"'+String(x??'').replace(/^\s*[=+@-]/,v=>"'"+v).replaceAll('"','""')+'"'
+ const link=document.createElement('a');link.href=URL.createObjectURL(new Blob([[keys.join(','),...shown.map(r=>keys.map(k=>quote(r[k])).join(','))].join('\r\n')],{type:'text/csv'}));link.download='supervision.csv';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1000)}
+</script>
