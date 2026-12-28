@@ -14,7 +14,7 @@ if min(len(owner),len(guest))<16 or max(len(owner),len(guest))>128 or owner==gue
     raise RuntimeError('Use two different passwords of 16-128 characters')
 key=os.environ.get('GEMINI_API_KEY','').strip()
 model=os.environ.get('GEMINI_MODEL','gemini-3.1-flash-lite')
-if not re.fullmatch('[a-zA-Z0-9_-]*',key) or not re.fullmatch('[a-zA-Z0-9._-]+',model):
+if not re.fullmatch('[a-zA-Z0-9._-]*',key) or not re.fullmatch('[a-zA-Z0-9._-]+',model):
     raise RuntimeError('Check Gemini settings')
 cfg=work/'settings'
 cfg.write_text(f'GEMINI_API_KEY={key}\nGEMINI_MODEL={model}\n')
