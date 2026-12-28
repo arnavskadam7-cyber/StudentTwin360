@@ -204,3 +204,27 @@ StudentTwin360 is an academic research and engineering initiative focused on bui
 ---
 
 **StudentTwin360 — Transforming Academic Data into Intelligent Academic Decisions.**
+## 📸 Application Screenshots
+
+![Application Preview 1](screenshots/Screenshot%20%28377%29.png)
+
+![Application Preview 2](screenshots/Screenshot%20%28378%29.png)
+
+![Application Preview 3](screenshots/Screenshot%20%28379%29.png)
+
+![Application Preview 4](screenshots/Screenshot%20%28380%29.png)
+
+![Application Preview 5](screenshots/Screenshot%20%28381%29.png)
+
+![Application Preview 6](screenshots/Screenshot%20%28382%29.png)
+
+![Application Preview 7](screenshots/Screenshot%20%28383%29.png)
+
+![Application Preview 8](screenshots/Screenshot%20%28384%29.png)
+
+![Application Preview 9](screenshots/Screenshot%20%28385%29.png)
+
+![Application Preview 10](screenshots/Screenshot%20%28386%29.png)
+
+![Application Preview 11](screenshots/Screenshot%20%28387%29.png)
+
