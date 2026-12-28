@@ -1,0 +1,38 @@
+{
+  "model": "XGBoost",
+  "settings": {
+    "learning_rate": 0.1,
+    "max_depth": 2,
+    "n_estimators": 100
+  },
+  "features": [
+    "num_of_prev_attempts",
+    "clicks",
+    "active_days",
+    "week1",
+    "week2",
+    "week3",
+    "week4"
+  ],
+  "cutoff": 0.45,
+  "rule": "score > cutoff",
+  "train_rows": 22035,
+  "test_rows": 5493,
+  "balanced_accuracy": 0.6312353799143069,
+  "precision": 0.5495327102803739,
+  "recall": 0.7316466196598922,
+  "f1": 0.6276463262764632,
+  "alerts": 3210,
+  "missed": 647,
+  "false_alerts": 1446,
+  "confusion_matrix": [
+    [
+      1636,
+      1446
+    ],
+    [
+      647,
+      1764
+    ]
+  ]
+}

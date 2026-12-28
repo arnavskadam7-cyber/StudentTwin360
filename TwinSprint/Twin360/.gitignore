@@ -1,0 +1,7 @@
+.env
+*.db*
+private_backups/
+course_media/
+__pycache__/
+.venv/
+*.sha256

@@ -16,3 +16,61 @@ data/
 
 # VS Code settings
 .vscode/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# API keys and credentials
+.env
+.env.*
+!.env.example
+credentials.json
+secrets.json
+*.pem
+*.key
+
+# Python cache
+__pycache__/
+*.pyc
+*.pyo
+
+# Local databases
+*.db
+*.db-*
+*.sqlite
+*.sqlite3
+
+# Datasets and private documents
+*.csv
+*.xlsx
+*.pdf
+uploads/
+backups/
+data/
+
+# Trained ML models
+*.ubj
+*.pkl
+*.joblib
+
+# Logs
+*.log
+
+# IDE and system files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Frontend dependencies
+node_modules/
+
+# Private academic files
+private_backups/
+course_media/
+*.sql
+*.dump
+*.bak
+

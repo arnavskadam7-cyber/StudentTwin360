@@ -1,0 +1,6 @@
+.venv/
+*.db*
+features.csv
+metrics.json
+__pycache__/
+.env

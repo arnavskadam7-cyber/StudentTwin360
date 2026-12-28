@@ -1,0 +1,6 @@
+psycopg[binary]>=3.2,<4
+fastembed
+google-genai
+faster-whisper
+pandas>=2.2
+xgboost

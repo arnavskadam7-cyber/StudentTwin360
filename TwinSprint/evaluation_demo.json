@@ -1,0 +1,22 @@
+{
+  "suggested_marks": 5,
+  "maximum_marks": 10,
+  "faculty_approved": false,
+  "definition": 3,
+  "definition_reason": "Clearly states that a primary key identifies each record in a table.",
+  "uniqueness": 2,
+  "uniqueness_reason": "Explicitly states that duplicate values are not allowed.",
+  "not_null": 0,
+  "not_null_reason": "Does not mention that a primary key cannot be NULL.",
+  "example": 0,
+  "example_reason": "No concrete table and primary key example is provided.",
+  "correct_points": [
+    "Defines a primary key as identifying each record in a table.",
+    "States that a primary key cannot have duplicate values."
+  ],
+  "missing_concepts": [
+    "NOT NULL property (primary key values cannot be NULL).",
+    "Concrete example of a table with a primary key."
+  ],
+  "feedback": "Good start on the definition and uniqueness property. To earn full marks, state that a primary key cannot contain NULL values and include a concrete example, such as a Students table with StudentID as the primary key."
+}
