@@ -26,7 +26,7 @@ function classroomControls(el,x){
  const stop=s=>s?.getTracks().forEach(t=>t.stop())
  const send=(action,extra={})=>api('/twin/room/'+x.id,{action,key,...extra})
  const message=s=>state.textContent=s
- const status=()=>message((rec?'● Recording faculty presentation · ':'')+(key?(host?'Live · '+peers.size+' joined':'Joined · Faculty view'):'Private preview'))
+ const status=()=>message((rec?'● Recording faculty presentation · ':'')+(key?(host?'Live · '+peers.size+' joined':'Joined · Faculty view'):'Private preview · Click Go live to let students join'))
  const video=()=>Object.assign(document.createElement('video'),{muted:true,playsInline:true,autoplay:true})
  const display=video()
  function paint(){
@@ -117,9 +117,24 @@ function classroomControls(el,x){
    if(active&&key===id){status();timer=setTimeout(poll,1200)}
   }catch(e){if(active&&id===key){toast(e.message);finish()}}
  }
+ let generation=0
  async function join(){
-  const r=await send('join')
-  if(!active){await send('leave',{key:r.key});return}
+  const attempt=generation
+  if(!host)get('cam').disabled=get('micBtn').disabled=true
+  let r
+  for(let n=0;active&&generation===attempt;n++){
+   try{r=await send('join');break}
+   catch(e){
+    if(!active||generation!==attempt)return
+    if(host||e.message!=='Faculty has not started this class.')throw e
+    if(n>=60)throw Error('Faculty is still offline. Click Join live class to try again.')
+    message('Waiting for faculty to go live. Retrying every 3 seconds for up to 3 minutes.')
+    await new Promise(resolve=>setTimeout(resolve,3000))
+   }
+  }
+  if(!r)return
+  if(!active||generation!==attempt){await send('leave',{key:r.key});return}
+  if(!host)get('cam').disabled=get('micBtn').disabled=false
   key=r.key;status();poll()
  }
  const record=document.createElement('button')
@@ -175,7 +190,7 @@ function classroomControls(el,x){
  }
  function finish(){
   if(!active||ending)return
-  ending=true;active=false
+  generation++;ending=true;active=false
   clearTimeout(timer);clearInterval(frame)
   if(key)send('leave').catch(()=>{})
   key=''
