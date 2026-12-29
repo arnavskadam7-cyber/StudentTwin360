@@ -84,11 +84,13 @@ with closing(connect()) as db, db:
       digest TEXT NOT NULL,pages TEXT NOT NULL,count INTEGER NOT NULL,
       UNIQUE(course,digest))""")
 
-with closing(connect()) as db,db:
-    db.execute("BEGIN IMMEDIATE")
-    columns={x[1] for x in db.execute("PRAGMA table_info(v54_study_pdfs)")}
-    if "owner" not in columns:db.execute("ALTER TABLE v54_study_pdfs ADD COLUMN owner TEXT NOT NULL DEFAULT ''")
-    if "original" not in columns:db.execute("ALTER TABLE v54_study_pdfs ADD COLUMN original BLOB")
+from database360 import cloud
+if not cloud:
+    with closing(connect()) as db,db:
+        db.execute("BEGIN IMMEDIATE")
+        columns={x[1] for x in db.execute("PRAGMA table_info(v54_study_pdfs)")}
+        if "owner" not in columns:db.execute("ALTER TABLE v54_study_pdfs ADD COLUMN owner TEXT NOT NULL DEFAULT ''")
+        if "original" not in columns:db.execute("ALTER TABLE v54_study_pdfs ADD COLUMN original BLOB")
 def allowed(db, user):
     if user in ("faculty","admin"):
         rows=db.execute("SELECT DISTINCT course FROM roster")
@@ -261,16 +263,18 @@ with closing(connect()) as db, db:
     END;
     """)
 
-# Copy shared notes once. Older portal versions cannot list private uploads.
-with closing(connect()) as db,db:
-    db.execute("BEGIN IMMEDIATE")
-    db.execute("CREATE TABLE IF NOT EXISTS campus_migrations(name TEXT PRIMARY KEY)")
-    if db.execute("INSERT OR IGNORE INTO campus_migrations VALUES('notes54')").rowcount:
-        for name,cols in [('study_pdfs','id,course,title,digest,pages,count'),('study_vectors','doc_id,model,fingerprint,passages,dimensions,matrix,checksum,created_at'),('study_selection','account,source_id'),('study_additional_sources','account,doc')]:
-            if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",(name,)).fetchone():
-                available={r[1] for r in db.execute("PRAGMA table_info("+name+")")}
-                if set(cols.split(','))<=available:
-                    db.execute("INSERT OR IGNORE INTO v54_"+name+"("+cols+") SELECT "+cols+" FROM "+name)
+from database360 import cloud
+if not cloud:
+    # Copy shared notes once. Older portal versions cannot list private uploads.
+    with closing(connect()) as db,db:
+        db.execute("BEGIN IMMEDIATE")
+        db.execute("CREATE TABLE IF NOT EXISTS campus_migrations(name TEXT PRIMARY KEY)")
+        if db.execute("INSERT OR IGNORE INTO campus_migrations VALUES('notes54')").rowcount:
+            for name,cols in [('study_pdfs','id,course,title,digest,pages,count'),('study_vectors','doc_id,model,fingerprint,passages,dimensions,matrix,checksum,created_at'),('study_selection','account,source_id'),('study_additional_sources','account,doc')]:
+                if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",(name,)).fetchone():
+                    available={r[1] for r in db.execute("PRAGMA table_info("+name+")")}
+                    if set(cols.split(','))<=available:
+                        db.execute("INSERT OR IGNORE INTO v54_"+name+"("+cols+") SELECT "+cols+" FROM "+name)
 def normalize(rows):
     matrix = np.stack(list(rows)).astype("float32")
     lengths = np.linalg.norm(matrix, axis=1, keepdims=True)
@@ -1009,36 +1013,14 @@ def sessions(authorization:str=Header("")):
             out.append(d)
         return JSONResponse(out,headers={"Cache-Control":"no-store"})
 
-@app.post("/campus/video/{i}")
-async def record(i:int,request:Request,consent:bool=False,authorization:str=Header("")):
-    staff_only(authorization)
-    if not consent:raise HTTPException(400,"Confirm participant consent.")
-    with closing(connect()) as db:
-        if check_session(db,i,"faculty")["video"]:raise HTTPException(409,"Create another meeting for a new recording.")
-    name=uuid.uuid4().hex+".webm"
-    path=MEDIA/name
-    ok=False
-    try:
-        with path.open("xb") as f:
-            async for block in request.stream():
-                if f.tell()+len(block)>512*1024**2:raise HTTPException(413,"Recording exceeds 512 MB.")
-                f.write(block)
-        with path.open("rb") as f:
-            if f.read(4)!=bytes.fromhex("1a45dfa3"):raise HTTPException(422,"Expected WebM recording.")
-        with closing(connect()) as db,db:
-            if not db.execute("UPDATE sessions360 SET video=?,published=0 WHERE id=? AND video=''",(name,i)).rowcount:raise HTTPException(409,"Already saved.")
-        ok=True
-        return {"ok":True}
-    finally:
-        if not ok:path.unlink(missing_ok=True)
-
 @app.get("/campus/video/{i}")
 def video(i:int,authorization:str=Header("")):
     who=portal.identity(authorization)
     with closing(connect()) as db:
         r=check_session(db,i,who)
         if not r["video"] or (who!="faculty" and not r["published"]):raise HTTPException(404,"Not published.")
-        return FileResponse(MEDIA/r["video"],media_type="video/webm",headers={"Cache-Control":"private, no-store"})
+        from media360 import play
+        return play(i,r["video"])
 
 class Caption(BaseModel):
     text:str=Field(max_length=200000)
@@ -1051,27 +1033,6 @@ def caption(i:int,x:Caption,authorization:str=Header("")):
         if x.publish and not (r["video"] or x.text.strip()):raise HTTPException(422,"Add a recording or transcript.")
         db.execute("UPDATE sessions360 SET transcript=?,published=? WHERE id=?",(x.text,x.publish,i))
     return {"ok":True}
-
-speech_lock=Lock()
-@lru_cache(maxsize=1)
-def speech_model():
-    from faster_whisper import WhisperModel
-    return WhisperModel("base",device="cpu",compute_type="int8")
-@app.post("/campus/transcribe/{i}")
-def transcribe(i:int,authorization:str=Header("")):
-    staff_only(authorization)
-    with closing(connect()) as db:
-        r=check_session(db,i,"faculty")
-    if not r["video"]:raise HTTPException(422,"Record a video first.")
-    if not speech_lock.acquire(False):raise HTTPException(409,"Another transcript is running.")
-    try:
-        segments,_=speech_model().transcribe(str(MEDIA/r["video"]),beam_size=1,vad_filter=True)
-        text="\n".join(f"[{int(s.start)//60:02}:{int(s.start)%60:02}] {s.text.strip()}" for s in segments)
-    except ImportError:raise HTTPException(503,"Install faster-whisper in TwinSprint, or paste the transcript.")
-    except Exception:raise HTTPException(502,"Check the audio and local Whisper model download, or paste the transcript.")
-    finally:speech_lock.release()
-    if not text:raise HTTPException(422,"No speech detected. Check tab audio.")
-    return {"text":text}
 
 @app.get("/study/original/{i}")
 def original_pdf(i:int,authorization:str=Header("")):
@@ -1236,10 +1197,10 @@ async function loadMeetings(){
   <div class="row">${esc(x.starts.replace('T',' '))} IST ${x.url?'<a class="solid" target="_blank" rel="noopener noreferrer">Join Teams meeting ↗</a>':''}
   ${x.video?'<button class="play">Play recording</button>':''}</div><video controls playsinline hidden></video>
   ${faculty?`<small>${x.published?'Published to course':'Faculty draft'}</small>
-  ${!x.video?`<label class="row"><input type="checkbox" class="consent">Everyone agrees to recording, transcription and course sharing.</label>
-  <small>Choose the meeting tab and enable tab audio. Your microphone is optional. Stop before leaving this page. Limit 512 MB per meeting.</small>
+  ${!x.video?`<label class="row"><input type="checkbox" class="consent">Everyone agrees to cloud recording, transcription and course sharing.</label><label class="row"><input type="checkbox" class="autoSpeech">With participant permission, send audio to Gemini for a draft after saving.</label>
+  <small>Choose the meeting tab and enable tab audio. Your microphone is optional. Stop before leaving this page. Keep this tab open until upload finishes. Stop before 495 MB.</small>
   <label class="row"><input class="mic" type="checkbox">Include my microphone (use headphones)</label>
-  <div class="row"><button class="rec">Record tab</button><button class="stop" hidden>● Stop and save</button></div>`:'<button class="speech">Generate transcript locally</button>'}
+  <div class="row"><button class="rec">Record tab</button><button class="stop" hidden>● Stop and save</button></div>`:'<button class="speech">Generate Gemini draft</button>'}
   <label>Transcript<textarea maxlength="200000" placeholder="Paste a transcript or generate one after recording. Review before sharing."></textarea></label>
   <div class="row"><button class="draft">${x.published?'Unpublish and save draft':'Save draft'}</button><button class="publish solid">Publish to course</button></div>`:
   x.transcript?'<details><summary>Read transcript</summary><p style="white-space:pre-wrap;overflow-wrap:anywhere"></p></details>':''}
@@ -1261,9 +1222,10 @@ async function loadMeetings(){
    await loadMeetings()
   }
   if(x.video)find('.speech').onclick=async e=>{
-    if(txt.value&&!confirm('Replace the text in this editor with a new draft?'))return
-    const b=e.target;b.disabled=true;msg.textContent='Transcribing locally. The first run downloads a speech model…'
-    try{txt.value=(await api('/campus/transcribe/'+id,{})).text;msg.textContent='Review the draft, then save or publish.'}
+    if(x.published||txt.value)return toast('Use an empty unpublished draft.')
+    if(!confirm('Everyone agrees to sending this recording’s audio to Gemini for transcription?'))return
+    const b=e.target;b.disabled=true
+    try{txt.value=(await api('/twin/transcript/'+id+'?consent=true',{})).text;msg.textContent='Draft saved. Review before publishing.'}
     catch(err){msg.textContent=err.message}finally{b.disabled=false}
   }
   else find('.rec').onclick=async()=>{
@@ -1289,19 +1251,19 @@ async function loadMeetings(){
     rec=new MediaRecorder(new MediaStream([...screen.getVideoTracks(),...mix.stream.getAudioTracks()]),{mimeType:'video/webm',videoBitsPerSecond:900000})
     stop.onclick=()=>{if(rec.state==='recording')rec.stop()}
     screen.getVideoTracks()[0].onended=stop.onclick
-    rec.ondataavailable=e=>{chunks.push(e.data);bytes+=e.data.size;if(bytes>495*1024**2)stop.onclick()}
+    const upload=upload360(id,el)
+    rec.ondataavailable=e=>{upload.push(e.data);chunks.push(e.data);bytes+=e.data.size;if(bytes>495*1024**2)stop.onclick()}
     rec.onstop=async()=>{
      release()
      const blob=new Blob(chunks,{type:'video/webm'})
      msg.textContent='Saving recording…'
      try{
-      const r=await fetch('/campus/video/'+id+'?consent=true',{method:'POST',headers:{Authorization:'Bearer '+token},body:blob})
-      if(!r.ok)throw Error((await r.json()).detail)
-      await loadMeetings()
+      await upload.finish()
+       await loadMeetings()
      }catch(err){msg.textContent=err.message+' · Downloading a backup.';saveBlob(URL.createObjectURL(blob),'lecture.webm')}
      finally{capturing=false}
     }
-    rec.start(2000);stop.hidden=false;msg.textContent='● Recording · '+(screen.getAudioTracks().length?'Shared audio':'Microphone only')
+    rec.start(10000);stop.hidden=false;msg.textContent='● Recording · '+(screen.getAudioTracks().length?'Shared audio':'Microphone only')
    }catch(err){release();capturing=false;msg.textContent=err.message}
   }
  }
@@ -1365,10 +1327,13 @@ function studyChat(){
  <div class="tools"><select name="course" aria-label="Course">${courses.map(c=>'<option>'+esc(c)+'</option>').join('')}</select>
  <input name="pdf" type="file" accept=".pdf" required aria-label="PDF file">
  <button class="primary">${faculty?'Publish PDF':'Upload PDF'}</button></div>
- <small id="pdfState" role="status">Selectable text only · Up to 10 MB and 150 pages</small></form>`:''}
+ <small id="pdfState" role="status">Selectable text only · Up to 8 MB and 150 pages</small></form>`:''}
+ <section class="studybox"><label><input type="checkbox" id="remember360"> Save completed study questions and answers to my cloud account while this page is open</label>
+ <small>Anyone using this account can see saved answers, including excerpts from notes. Leave this off on shared accounts.</small>
+ <details ontoggle="if(this.open)readHistory360()"><summary>Saved answers (latest 20)</summary><button type="button" onclick="clearHistory360()">Delete all saved answers</button><div id="saved360"></div></details></section>
  <div class="studyModes" role="group" aria-label="Study mode">
  <button type="button" aria-pressed="true" onclick="changeStudyMode('general')" id="modeGeneral"><b>General AI Chat</b><small>Any subject · Chat or quiz</small></button>
- <button type="button" aria-pressed="false" onclick="changeStudyMode('local')" id="modeLocal"><b>Search Notes</b><small>Find passages locally</small></button>
+ <button type="button" aria-pressed="false" onclick="changeStudyMode('local')" id="modeLocal"><b>Search Notes</b><small>Search without Gemini</small></button>
  <button type="button" aria-pressed="false" onclick="changeStudyMode('rag')" id="modeRag"><b>Ask from Notes</b><small>Gemini with source quotes</small></button>
  </div>
  <section class="studybox" id="generalPanel">
@@ -1435,7 +1400,7 @@ function studyChat(){
  <input name="question" aria-label="Question" maxlength="400" required placeholder="Ask a question about your source">
  <div class="tools">
  <button type="submit" class="primary" id="notesAction">Search notes only</button></div>
- <small id="notesPrivacy">Search runs locally. Your question and notes stay on this computer.</small></form>
+ <small id="notesPrivacy">Search runs on the portal server without Gemini. PDFs are stored in the cloud.</small></form>
  <div id="chatlog" class="stack" aria-live="polite"></div></section></div>`
 }
 function subjectChanged(){
@@ -1533,7 +1498,7 @@ function changeStudyMode(mode){
  if(!general){
    $('notesPanel').dataset.mode=mode
    $('notesAction').textContent=rag?'Answer with Gemini':'Search notes only'
-   $('notesPrivacy').textContent=rag?'Gemini can receive your question and up to six excerpts. For a summary, select up to six PDFs. Longer files may be sampled.':'Search runs locally. Your question and notes stay on this computer.'
+   $('notesPrivacy').textContent=rag?'Gemini can receive your question and up to six excerpts. For a summary, select up to six PDFs. Longer files may be sampled.':'Search runs on the portal server without Gemini. PDFs are stored in the cloud.'
  }
 }
 // A local exercise never calls the API or enters the transcript sent to Gemini.
@@ -1785,6 +1750,7 @@ async function askGeneral(e){
      if(reply.mode==='clarify')return
    }
    if(reply.source)flag.textContent=reply.source+' · '+(subject||'Auto')
+   rememberAnswer360(q,answer)
    log.lastPdf=exportAnswer(panel,q,answer,reply.source||'Study chat',wantsPDF(q))
    // Retain a bounded excerpt in this page only. The preview is exactly what will be sent.
    const chars=Array.from(answer)
@@ -1931,6 +1897,7 @@ async function studyAsk(e){
  clearInterval(ticker)
  if(!box.isConnected)return
  status.textContent=d.answer
+ rememberAnswer360(q,d.answer)
  if(d.local)exportAnswer(box,q,d.answer,'Local PDF excerpts',wantsPDF(q))
  if(gemini&&!d.local&&!d.evidence?.length){
    const alt=line('button','Ask in General AI Chat instead')

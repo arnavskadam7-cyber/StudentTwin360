@@ -12,7 +12,8 @@ import httpx,uvicorn
 root=Path(__file__).resolve().parent
 folder=Path(os.environ['TWIN_DB']).parent if 'TWIN_DB' in os.environ else (root.parent if root.name.lower()=='twin360' else root)
 dbfile=folder/'portal.db'
-if not dbfile.is_file():sys.exit('Install beside twin.py and run the portal first.')
+from database360 import cloud
+if not cloud and not dbfile.is_file():sys.exit('Install beside twin.py and run the portal first.')
 os.environ.update(TWIN_DB=str(dbfile),TWIN_ENV_PATH=str(folder.parent/'.env'),TWIN_MEDIA_PATH=str(folder/'course_media'))
 from twin import monitor_rows,connect,derive
 app=FastAPI(docs_url=None,redoc_url=None,openapi_url=None)

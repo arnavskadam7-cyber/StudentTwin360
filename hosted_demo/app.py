@@ -11,10 +11,7 @@ app=FastAPI()
 secret=secrets.token_hex(32)
 accounts={name:secrets.token_urlsafe(7) for name in ['faculty','admin','1001','1002','1003']}
 dbfile=os.getenv('TWIN_DB',str(base/'portal.db'))
-def connect():
-    db=sqlite3.connect(dbfile)
-    db.row_factory=sqlite3.Row
-    return db
+from database360 import connect,cloud
 with closing(connect()) as db:
     db.executescript("""
     CREATE TABLE IF NOT EXISTS roster(student_id text,course text,attendance int,kt int,submitted int,total int,primary key(student_id,course));
@@ -23,6 +20,7 @@ with closing(connect()) as db:
     CREATE TABLE IF NOT EXISTS notices(id integer primary key,course text,body text,kt int);
     """)
     def sample(name):
+        if cloud and os.getenv("TWIN_SEED_DEMO")!="yes":return []
         with (base/'sample'/name).open() as f:return list(csv.DictReader(f))
     teams={(r['student_id'],r['course_code']):(r['submitted'],r['total']) for r in sample('teams.csv')}
     for r in sample('erp.csv'):

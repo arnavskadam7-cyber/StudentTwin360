@@ -10,7 +10,7 @@ function classroomControls(el,x){
  }
  if(!host&&!student)return
  panel.innerHTML=`<div class="row"><button class="solid enter">${host?'Open camera studio':'Join live class'}</button></div>
- <small>${host?'Preview privately before going live. Up to six students. Use headphones.':'Join with camera and microphone off. If enabled, your media goes to faculty only.'}</small>
+ <small>${host?'Preview privately before going live. Up to six students. Use headphones.':'Joining logs attendance. Camera and microphone start off. Ask faculty about recording before enabling them.'}</small>
  <div class="studio" hidden style="background:#14223b;color:white;border-radius:16px;padding:16px">
  <div class="stack"><strong class="state" role="status"></strong>
  <div class="stage"></div>
@@ -167,17 +167,17 @@ function classroomControls(el,x){
     try{
      const chunks=[];let bytes=0
      const writer=new MediaRecorder(out,{mimeType:'video/webm',videoBitsPerSecond:1100000})
-     writer.ondataavailable=e=>{chunks.push(e.data);bytes+=e.data.size;if(bytes>495*1024**2)finish()}
+     const upload=upload360(x.id,el)
+    writer.ondataavailable=e=>{upload.push(e.data);chunks.push(e.data);bytes+=e.data.size;if(bytes>495*1024**2)finish()}
      writer.onstop=async()=>{
       if(active)finish();const blob=new Blob(chunks,{type:'video/webm'})
       try{
-       const r=await fetch('/campus/video/'+x.id+'?consent=true',{method:'POST',headers:{Authorization:'Bearer '+token},body:blob})
-       if(!r.ok)throw Error((await r.json()).detail)
+       await upload.finish()
        await loadMeetings()
       }catch(e){saveBlob(URL.createObjectURL(blob),'lecture-backup.webm');toast(e.message);reset()}
       finally{capturing=false}
      }
-     writer.start(1500);rec=writer;record.textContent='Stop, save and end';status()
+     writer.start(10000);rec=writer;record.textContent='Stop, save and end';status()
     }catch(e){message(e.message)}
    }
   }

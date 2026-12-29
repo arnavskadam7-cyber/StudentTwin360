@@ -34,7 +34,7 @@ with closing(connect()) as db,db:
     CREATE TABLE IF NOT EXISTS twin_events(id INTEGER PRIMARY KEY,course TEXT,semester INTEGER,kt INTEGER,kind TEXT,title TEXT,due TEXT,source TEXT,page INTEGER,version INTEGER,active INTEGER,UNIQUE(course,semester,kind,title,version));
     CREATE TABLE IF NOT EXISTS twin_delivery(event INTEGER,student TEXT,PRIMARY KEY(event,student));
     """)
-    for uid in ['admin','faculty']+[r[0] for r in db.execute('select distinct student_id from roster')]:
+    for uid in ['admin','faculty','1001']+[r[0] for r in db.execute('select distinct student_id from roster')]:
         db.execute("insert or ignore into twin_users(uid,name,semester) values(?,?,?)",(uid,uid,0))
 
 def require(ok,message='Access denied',code=403):
@@ -63,15 +63,17 @@ def login(x:Login):
         r=db.execute('select * from twin_users where uid=?',(x.user,)).fetchone()
     ok=hmac.compare_digest(derive(x.password,r['salt'] if r and r['salt'] else bytes(16)),r['digest'] if r and r['digest'] else bytes(64))
     require(ok,'Check user ID and password or ask the admin to activate your account.',401)
-    return {'token':jwt.encode(dict(sub=x.user,rev=r['rev'],exp=int(time.time())+3600),secret,algorithm='HS256')}
+    return {'token':jwt.encode(dict(sub=x.user,rev=r['rev'],exp=int(time.time())+7200),secret,algorithm='HS256')}
 
 @app.middleware('http')
 async def guard(req,call_next):
     if req.url.path not in ('/','/login','/favicon.ico'):
         try:
             claims=jwt.decode(req.headers.get('authorization','').removeprefix('Bearer '),secret,algorithms=['HS256'],options={'require':['sub','rev','exp']})
-            with closing(connect()) as db:
-                if not db.execute('select 1 from twin_users where uid=? and rev=?',(claims['sub'],claims['rev'])).fetchone():raise ValueError()
+            def current():
+                with closing(connect()) as db:
+                    return bool(db.execute('select 1 from twin_users where uid=? and rev=?',(claims['sub'],claims['rev'])).fetchone())
+            if not await run_in_threadpool(current):raise ValueError()
             req.state.uid=claims['sub']
         except (jwt.InvalidTokenError,ValueError):return JSONResponse({'detail':'Sign in again.'},401)
     res=await call_next(req)
@@ -291,6 +293,10 @@ def support(request:Request,x:FollowStatus):
         db.execute('insert into twin_support(student,course,status,staff) values(?,?,?,?)',(x.student,x.course,x.status,request.state.uid))
     return {'ok':True}
 
+from media360 import install_media
+install_media(app)
+from records360 import install_records
+install_records(app)
 from classroom import install
 install(app,connect,base.check_session)
 
@@ -304,7 +310,7 @@ def pages():
     patch('Search notices and assignments','Search notices or ask about my records')
     patch('Closest match','Portal search')
     patch('Temporary password' ,'Account password')
-    patch('Demo account','Local account')
+    patch('Demo account','Portal account')
     patch("menu=['Overview'","profile360=await api('/twin/profile'); menu=['Overview'")
     patch("'Meetings',...(student?","'Meetings',...(student?['Progress']:[]),admin?'Accounts':'Profile',...(student?")
     patch('Risk:risk','Progress:progress360,Accounts:account360,Profile:account360,Risk:risk')
@@ -317,8 +323,12 @@ def pages():
     patch("if(p==='Risk')loadRisk()", "if(p==='Risk'){monitor360();loadRisk()}")
     patch("if(x.url)find('a').href=x.url","if(x.url)find('a').href=x.url; classroomControls(el,x)")
     patch("async function refresh(p){","async function refresh(p){if(capturing)return toast('Finish your session first.')")
-    patch('</script></body>',(ROOT/'classroom.js').read_text(encoding='utf8')+'\n'+(ROOT/'monitor.js').read_text(encoding='utf8')+'\n'+(ROOT/'twin_ui.js').read_text(encoding='utf8')+'</script></body>')
-    base.portal.PAGE=page
+    patch("'Meetings',...(student?", "'Meetings','Records',...(student?")
+    patch('Meetings:meetings,','Meetings:meetings,Records:records360,')
+    patch("if(p==='Overview')banner360()", "if(p==='Records')loadRecords360();if(p==='Overview')banner360()")
+    patch('const paths={',"const paths={Records:'M4 3H20V21H4Z M8 9H16 M8 14H16',")
+    patch('</script></body>',(ROOT/'records360.js').read_text(encoding='utf8')+'\n'+(ROOT/'classroom.js').read_text(encoding='utf8')+'\n'+(ROOT/'monitor.js').read_text(encoding='utf8')+'\n'+(ROOT/'twin_ui.js').read_text(encoding='utf8')+'</script></body>')
+    base.portal.PAGE=page.replace("Local demo · Fictional college records","Academic portal").replace("dimensions · SQLite","dimensions")
 pages()
 app.mount('/',base.app)
 if __name__=='__main__':
